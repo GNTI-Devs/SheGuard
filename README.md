@@ -91,7 +91,7 @@ This application was conceived, designed, and built as a **hackathon project** b
 | Name | Role |
 |---|---|
 | **Ummulkhair Logun** | Co-Lead / Product & AI Strategy |
-| **Katrina Emegbagha** | Co-Lead / UX, Design & Community Research |
+| **Katrina Emegbagha** | Co-Lead / Product Development, UX & Mobile Engineering |
 | **Volunteer assistants from GNTI** | Technical Development & Engineering Support |
 
 > _"We built SheGuard because we believe every mother deserves a knowledgeable companion by her side — regardless of where she lives, what language she speaks, or how much she earns."_
