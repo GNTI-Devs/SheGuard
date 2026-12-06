@@ -125,6 +125,12 @@ jobs:
         with:
           xcode-version: '16.2'
 
+      - name: Install iOS 18.2 Simulator Runtime
+        run: |
+          xcodebuild -downloadPlatform iOS -buildVersion 18.2
+          xcrun simctl list runtimes
+          xcrun simctl list runtimes | grep -F "iOS 18.2"
+
       - name: Generate iOS Native Directory (Expo Prebuild)
         run: bunx expo prebuild --no-install --platform ios
 
