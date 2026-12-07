@@ -92,6 +92,15 @@
 - Automated build publishing to GitHub Releases: added a publish job to `build.yml` that pulls the Android APK and iOS zip files on every push to `main` and creates a unique release tag (v1.0.0-b[run_number]) to prevent overwriting.
 - Fixed the voice room leakage/privacy bug: replaced the hardcoded `sheguard-room` string in `useConnection.tsx` with dynamic, randomized room names (`sheguard-room-[identity]-[rand]`). The Appwrite token generator dispatches the `sheguard-ai` agent to this private room, isolating each user session.
 - Updated `conversation.tsx` to log the actual connected room name (recovering `room.name` from the LiveKit session) instead of dummy timestamp names.
+- Added `flag_emergency` agent tool so danger-sign detection actually opens the app's emergency overlay (the prompt previously asked the model to set an attribute it had no way to set).
+- Agent tool events now carry a unique id (`emergency_id`, `log_symptoms_id`, `new_appointment.id`) so repeated events in one call still emit `ParticipantAttributesChanged`. Payload shapes are unchanged, so already-installed app builds keep working with the new agent.
+- Agent now switches language mid-call via `agent.update_instructions()` when the user's `language` attribute changes; fixed `participant_metadata_changed` handler signature (SDK passes 3 args).
+- Fixed Appwrite token function source (`scratch/appwrite-function/src/main.js`): removed TypeScript-only `: any` annotations and replaced the shared `sheguard-room` fallback with a unique room.
+- Removed the fixed-room `lk dispatch create` step from `deploy-agent.yml` and `npm run deploy-agent` (dispatch is per-session via Appwrite); `scratch/reset_rooms.py` now lists/closes `sheguard-room*` rooms.
+- Made `npm run agent` cross-platform (`scripts/run-agent.js`); removed broken `reset-project` script and obsolete template `taskfile.yaml`.
+- Fixed `CustomAlert`: stable modal component (no remount on every parent render), follow-up alerts no longer wiped by the dismiss timer, long titles clear the close button, long messages scroll, colors moved to `warning` / `onAccent` tokens. Hook now returns `alertModal` (element) instead of `AlertModal` (component).
+- Rewrote `context/project-overview.md`, `context/architecture.md`, and `context/ui-tokens.md` to reflect SheGuard instead of the original LiveKit template.
+- Facility locator review: moved OSM parsing to `utils/facilityTags.ts` and the Overpass request to `utils/overpass.ts` (bounded retry for 429/502/503/504 and network errors, distinct error messages); added doctors' practices, birthing centres and midwives to the query; addresses from `addr:*` only with a separate approximate area; "Maternity services not confirmed" wording; earlier results labelled when a new search fails; stale requests cancelled. Added Jest tests (`utils/__tests__`, `components/__tests__`, `__tests__/hospitalsScreen.test.tsx`).
 
 ## Next Up
 

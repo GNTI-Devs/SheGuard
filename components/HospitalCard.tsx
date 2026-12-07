@@ -2,12 +2,17 @@ import React from 'react';
 import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Hospital } from './HospitalMap';
+import {
+  MATERNITY_NOT_CONFIRMED,
+  buildApproximateArea,
+  describeFacility,
+  getDialablePhone,
+} from '../utils/facilityTags';
 
 interface HospitalCardProps {
   item: Hospital;
   isSelected: boolean;
   isSaved: boolean;
-  searchedArea: string;
   onSelect: (h: Hospital) => void;
   onToggleSave: (id: string) => void;
   onCall: (phone: string) => void;
@@ -22,55 +27,22 @@ interface HospitalCardProps {
   };
 }
 
-/** Extract rich features from OSM tags */
-function buildFeatures(tags: Record<string, string>): string[] {
-  const features: string[] = [];
-
-  if (tags.amenity === 'hospital') features.push('Hospital');
-  else features.push('Clinic');
-
-  if (
-    tags['healthcare:speciality']?.toLowerCase().includes('obstetrics') ||
-    tags['healthcare:speciality']?.toLowerCase().includes('gynaecology') ||
-    tags['healthcare:speciality']?.toLowerCase().includes('maternity')
-  ) {
-    features.push('Maternity Unit');
-  }
-  if (
-    tags['healthcare:speciality']?.toLowerCase().includes('paediatric') ||
-    tags['healthcare:speciality']?.toLowerCase().includes('pediatric')
-  ) {
-    features.push('Paediatrics');
-  }
-  if (tags['emergency'] === 'yes') features.push('Emergency');
-  if (tags['beds']) features.push(`${tags['beds']} beds`);
-  if (tags['operator:type'] === 'public') features.push('Government');
-  else if (tags['operator:type'] === 'private') features.push('Private');
-  if (tags['wheelchair'] === 'yes') features.push('Wheelchair Access');
-
-  // Default if nothing specific found
-  if (features.length === 1) {
-    if (tags.amenity === 'hospital') {
-      features.push('Maternity Ward', 'General Care');
-    } else {
-      features.push('Prenatal Care', 'Outpatient');
-    }
-  }
-
-  return features.slice(0, 3); // max 3 badges
-}
-
-export function HospitalCard({
+// Memoised: the list passes stable callbacks and a module-level colour
+// object, so only cards whose selection or saved state changed re-render.
+export const HospitalCard = React.memo(function HospitalCard({
   item,
   isSelected,
   isSaved,
-  searchedArea,
   onSelect,
   onToggleSave,
   onCall,
   activeColors,
 }: HospitalCardProps) {
-  const features = buildFeatures(item.tags);
+  const tags = item.tags ?? {};
+  const { badges, hasMaternityInfo, otherSpecialities } =
+    describeFacility(tags);
+  const dialablePhone = getDialablePhone(item.phone);
+  const approximateArea = item.address ? '' : buildApproximateArea(tags);
 
   return (
     <TouchableOpacity
@@ -101,10 +73,7 @@ export function HospitalCard({
               ]}
             >
               <Text
-                style={[
-                  styles.distanceText,
-                  { color: activeColors.primary },
-                ]}
+                style={[styles.distanceText, { color: activeColors.primary }]}
               >
                 {item.distanceKm} km
               </Text>
@@ -124,16 +93,34 @@ export function HospitalCard({
               color={isSaved ? '#C85A46' : activeColors.textMuted}
             />
           </TouchableOpacity>
-          {/* Call button */}
-          <TouchableOpacity
-            onPress={() => onCall(item.phone)}
-            style={[
-              styles.callButton,
-              { backgroundColor: activeColors.primary },
-            ]}
-          >
-            <Ionicons name="call" size={16} color="#FFFFFF" />
-          </TouchableOpacity>
+          {/* Call button — only when the facility lists a valid number.
+              As the innermost touchable it takes the touch, so the card's
+              own onPress (selection) does not fire. */}
+          {dialablePhone ? (
+            <TouchableOpacity
+              onPress={() => onCall(dialablePhone)}
+              accessibilityRole="button"
+              accessibilityLabel={`Call ${item.name}`}
+              style={[
+                styles.callButton,
+                { backgroundColor: activeColors.primary },
+              ]}
+            >
+              <Ionicons name="call" size={16} color="#FFFFFF" />
+            </TouchableOpacity>
+          ) : (
+            <View
+              style={[styles.noPhone, { borderColor: activeColors.border }]}
+              accessible
+              accessibilityLabel="No phone listed"
+            >
+              <Text
+                style={[styles.noPhoneText, { color: activeColors.textMuted }]}
+              >
+                No phone listed
+              </Text>
+            </View>
+          )}
         </View>
       </View>
 
@@ -148,9 +135,17 @@ export function HospitalCard({
           style={[styles.hospitalAddress, { color: activeColors.textMuted }]}
           numberOfLines={2}
         >
-          {item.address || `Located in ${searchedArea}`}
+          {item.address || 'Address not listed'}
         </Text>
       </View>
+      {approximateArea ? (
+        <Text
+          style={[styles.approximateArea, { color: activeColors.textMuted }]}
+          numberOfLines={1}
+        >
+          Approximate area: {approximateArea}
+        </Text>
+      ) : null}
 
       {item.openingHours ? (
         <View style={styles.hoursRow}>
@@ -169,16 +164,15 @@ export function HospitalCard({
       ) : null}
 
       <View style={styles.badgeContainer}>
-        {features.map((feat, i) => (
+        {badges.map((badge) => (
           <View
-            key={i}
+            key={badge.label}
             style={[
               styles.badge,
               {
-                backgroundColor:
-                  i === 0
-                    ? activeColors.primaryMuted
-                    : activeColors.surface2,
+                backgroundColor: badge.highlight
+                  ? activeColors.primaryMuted
+                  : activeColors.surface2,
               },
             ]}
           >
@@ -186,19 +180,41 @@ export function HospitalCard({
               style={[
                 styles.badgeText,
                 {
-                  color:
-                    i === 0 ? activeColors.primary : activeColors.textMuted,
+                  color: badge.highlight
+                    ? activeColors.primary
+                    : activeColors.textMuted,
                 },
               ]}
             >
-              {feat}
+              {badge.label}
             </Text>
           </View>
         ))}
       </View>
+
+      {otherSpecialities.length > 0 ? (
+        <Text
+          style={[styles.specialitiesText, { color: activeColors.textMuted }]}
+        >
+          Other specialities listed: {otherSpecialities.join(', ')}
+        </Text>
+      ) : null}
+
+      {!hasMaternityInfo ? (
+        <View style={styles.noteRow}>
+          <Ionicons
+            name="information-circle-outline"
+            size={13}
+            color={activeColors.textMuted}
+          />
+          <Text style={[styles.noteText, { color: activeColors.textMuted }]}>
+            {MATERNITY_NOT_CONFIRMED}
+          </Text>
+        </View>
+      ) : null}
     </TouchableOpacity>
   );
-}
+});
 
 const styles = StyleSheet.create({
   hospitalCard: {
@@ -239,6 +255,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexShrink: 0,
   },
+  noPhone: {
+    maxWidth: 76,
+    minHeight: 38,
+    paddingHorizontal: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  noPhoneText: {
+    fontSize: 11,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
   bookmarkBtn: {
     width: 32,
     height: 32,
@@ -255,6 +286,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     flex: 1,
+  },
+  approximateArea: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginLeft: 18,
   },
   hoursRow: {
     flexDirection: 'row',
@@ -278,5 +314,19 @@ const styles = StyleSheet.create({
   badgeText: {
     fontSize: 11,
     fontWeight: '600',
+  },
+  noteRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 5,
+  },
+  noteText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  specialitiesText: {
+    fontSize: 12,
+    lineHeight: 17,
   },
 });
