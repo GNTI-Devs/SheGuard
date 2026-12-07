@@ -61,7 +61,7 @@ SheGuard is **not a replacement for a doctor** — it is a triage and guidance t
 - Detects danger signs through natural conversation and raises immediate alerts.
 - Delivers trimester-specific, evidence-based pregnancy guidance.
 - Encourages consistent antenatal attendance.
-- Connects mothers to nearby maternity facilities in real time.
+- Helps mothers find nearby health facilities, showing maternity services where the facility's OpenStreetMap record lists them.
 - Gives mothers an emotional support channel — especially in communities where healthcare workers are few.
 
 ---
@@ -138,11 +138,16 @@ Pregnancy guidelines are structured into **9 Expandable Month Accordions** (Mont
 
 Each accordion has a built-in **voice reader** that reads the content aloud for users with limited reading ability.
 
-### 🏥 Real-Time Maternity Clinic Locator
-- Detects the user's GPS coordinates using the native `expo-location` API.
-- Queries the **OpenStreetMap Overpass API** to find real maternity facilities within a 15km radius.
+### 🏥 Health Facility Locator
+- Detects the user's GPS coordinates using the native `expo-location` API, or geocodes a typed area with Nominatim.
+- Queries the **OpenStreetMap Overpass API** within a 15km radius for hospitals, clinics and doctors' practices (`amenity` = `hospital`/`clinic`/`doctors`, or `healthcare` = `hospital`/`clinic`/`doctor`), plus birthing centres and midwives (`healthcare` = `birthing_centre`/`midwife`). It does not filter for maternity care.
+- Obstetric, midwifery and maternity services are shown only when the facility's OpenStreetMap record lists them; the app does not verify services. Otherwise the card says "Maternity services not confirmed in available data" — never that a facility does not offer them.
+- Gynaecology is shown as a separate listed speciality when recorded. It is not treated as maternity or obstetric care.
+- `emergency=no` is shown as "Emergency care not listed (OSM)": it reflects the record, not proof that there is no emergency department.
 - Results are sorted nearest-first, displayed on an interactive **MapLibre GL map** with CARTO vector tiles.
-- Full address parsing from OSM tags, opening hours badges, and distance labels on every result card.
+- Addresses come only from OSM `addr:*` tags; records without one show "Address not listed", with any area tags shown separately as an approximate area. Phone numbers are validated before the call button is enabled (extensions are never dialled); facilities without one show "No phone listed". The locator never falls back to an emergency number — emergency calling stays in the Emergency SOS flow.
+- Temporary Overpass failures (HTTP 429/502/503/504 and network errors) are retried at most twice with capped, jittered backoff, honouring short `Retry-After` values; other errors are not retried. Rate limiting, an overloaded service and connection problems each get their own message.
+- If a new search fails, any earlier results stay visible but are labelled with the place they belong to; a newer search always replaces an older, slower one.
 - **Cache-first architecture**: results cached in `AsyncStorage` — if the user is within 3km of the last fetch location, results load instantly without any network call.
 
 ### 🩺 Doctor Contact & Emergency Calling
@@ -267,7 +272,7 @@ agent-starter-react-native/
 │   ├── (tabs)/                   # Main bottom tab screens
 │   │   ├── index.tsx             # Home (weeks counter, check-in modal)
 │   │   ├── tips.tsx              # Month accordion pregnancy timeline
-│   │   ├── hospitals.tsx         # Maternity clinic map + list
+│   │   ├── hospitals.tsx         # Health facility map + list
 │   │   ├── history.tsx           # Unified health journal
 │   │   └── profile.tsx           # Settings, theme toggle, doctor config
 │   └── conversation.tsx          # Immersive AI voice session screen
@@ -294,8 +299,8 @@ agent-starter-react-native/
 ├── assets/                       # Images, fonts, icons
 ├── android/                      # Native Android project files
 ├── app.json                      # Expo app configuration
-├── package.json
-└── taskfile.yaml                 # Task runner shortcuts
+├── scripts/run-agent.js          # Cross-platform launcher for the Python agent
+└── package.json
 ```
 
 ---
@@ -429,12 +434,15 @@ bun run ios
 ### 6. Run the AI Agent Locally (for testing)
 
 ```bash
-cd agent
-pip install -r requirements.txt
-python agent.py start
+python -m venv agent/.venv
+agent/.venv/bin/pip install -r agent/requirements.txt        # macOS / Linux
+agent\.venv\Scripts\pip install -r agent\requirements.txt     # Windows
+
+bun run agent              # dev mode (hot reload); same as: npm run agent
+bun run agent -- start     # production mode
 ```
 
-> **Note**: For local testing, ensure your `.env` inside `agent/` is correctly populated. The agent will connect to your LiveKit Cloud project and register itself as `sheguard-ai`.
+> **Note**: For local testing, ensure your `.env` inside `agent/` is correctly populated. The agent will connect to your LiveKit Cloud project and register itself as `sheguard-ai`. `scripts/run-agent.js` picks the virtualenv's Python automatically on every OS.
 
 ---
 
@@ -451,15 +459,11 @@ lk agent deploy --secrets-file agent/.env agent/
 
 This builds a Docker image from `agent/Dockerfile`, pushes it to LiveKit Cloud, and starts the managed worker.
 
-### Create the Dispatch Rule
+### Agent Dispatch (no manual step needed)
 
-The LiveKit dispatch rule connects incoming room connections to the named agent:
+`sheguard-ai` is a *named* agent, so LiveKit never auto-joins it to rooms. Instead, every time the app requests a token, the Appwrite `generate-livekit-token` function creates a private room (`sheguard-room-<identity>-<n>`) and dispatches the agent into it with `AgentDispatchClient.createDispatch`. You do **not** need `lk dispatch create` after deploying.
 
-```bash
-lk dispatch create --room sheguard-room --agent-name sheguard-ai
-```
-
-> **Tip**: Recreate this dispatch rule whenever you redeploy the agent to ensure stale sessions are cleared.
+To inspect or close rooms: `python scratch/reset_rooms.py` (lists), `python scratch/reset_rooms.py <room>` (closes one).
 
 ### Monitor Agent Logs
 
